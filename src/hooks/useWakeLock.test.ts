@@ -138,5 +138,66 @@ describe("useWakeLock", () => {
       expect(typeof result.current.request).toBe("function");
       expect(typeof result.current.release).toBe("function");
     });
+
+    describe("when the browser drops the lock", () => {
+      // A fresh lock per request that fires its release listeners, as browsers do
+      const makeLock = () => {
+        const listeners: (() => void)[] = [];
+        const release = vi.fn(async () => listeners.forEach((l) => l()));
+        return { release, addEventListener: (_: string, l: () => void) => listeners.push(l) };
+      };
+      const showPage = () =>
+        act(async () => {
+          document.dispatchEvent(new Event("visibilitychange"));
+        });
+
+      it("should take the lock again when the page is visible", async () => {
+        const locks = [makeLock(), makeLock()];
+        const request = vi.fn().mockResolvedValueOnce(locks[0]).mockResolvedValueOnce(locks[1]);
+        (navigator as any).wakeLock.request = request;
+        const { result } = renderHook(() => useWakeLock());
+
+        await act(async () => {
+          await result.current.request();
+        });
+        await act(async () => {
+          await locks[0].release();
+        });
+        expect(result.current.isActive).toBe(false);
+
+        await showPage();
+        expect(request).toHaveBeenCalledTimes(2);
+        expect(result.current.isActive).toBe(true);
+      });
+
+      it("should not take the lock again after the session ended", async () => {
+        const request = vi.fn().mockResolvedValue(makeLock());
+        (navigator as any).wakeLock.request = request;
+        const { result } = renderHook(() => useWakeLock());
+
+        await act(async () => {
+          await result.current.request();
+          await result.current.release();
+        });
+        await showPage();
+
+        expect(request).toHaveBeenCalledTimes(1);
+      });
+
+      it("should drop a lock that arrives after the session ended", async () => {
+        const lock = makeLock();
+        (navigator as any).wakeLock.request = vi.fn().mockResolvedValue(lock);
+        const { result } = renderHook(() => useWakeLock());
+
+        await act(async () => {
+          const pending = result.current.request();
+          await result.current.release();
+          await pending;
+        });
+
+        expect(lock.release).toHaveBeenCalled();
+        expect(result.current.isActive).toBe(false);
+      });
+    });
   });
 });

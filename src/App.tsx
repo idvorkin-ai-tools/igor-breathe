@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { Header } from "./components/Header";
 import { TabNav, Tab } from "./components/TabNav";
 import { VisualizationPicker } from "./components/VisualizationPicker";
@@ -12,23 +12,25 @@ import {
   Pattern,
   EditablePattern,
   PHASES,
-  DEFAULT_PATTERNS,
   VISUALIZATIONS,
   COLORS,
 } from "./types";
-import { formatTime } from "./utils";
+import { loadState, saveState } from "./services/settingsStorage";
 import "./styles.css";
 
 type EditingPatternState = EditablePattern | null;
 
 export default function BreathingShapes() {
+  // What was saved on an earlier visit
+  const [saved] = useState(loadState);
+
   // Pattern state
-  const [patterns, setPatterns] = useState<Pattern[]>(DEFAULT_PATTERNS);
-  const [activePatternId, setActivePatternId] = useState("box4");
+  const [patterns, setPatterns] = useState<Pattern[]>(saved.patterns);
+  const [activePatternId, setActivePatternId] = useState(saved.activePatternId);
   const activePattern = patterns.find((p) => p.id === activePatternId) || patterns[0];
 
   // UI state
-  const [visualization, setVisualization] = useState("box");
+  const [visualization, setVisualization] = useState(saved.visualization);
   const [activeTab, setActiveTab] = useState<Tab>("breathe");
   const [showVizPicker, setShowVizPicker] = useState(false);
   const [showPatternEditor, setShowPatternEditor] = useState(false);
@@ -36,9 +38,13 @@ export default function BreathingShapes() {
   const [deleteConfirm, setDeleteConfirm] = useState<Pattern | null>(null);
 
   // Settings state
-  const [haptics, setHaptics] = useState(true);
-  const [voice, setVoice] = useState(false);
-  const [voiceStyle, setVoiceStyle] = useState<"short" | "guided">("short");
+  const [haptics, setHaptics] = useState(saved.haptics);
+  const [voice, setVoice] = useState(saved.voice);
+  const [voiceStyle, setVoiceStyle] = useState<"short" | "guided">(saved.voiceStyle);
+
+  useEffect(() => {
+    saveState({ patterns, activePatternId, visualization, haptics, voice, voiceStyle });
+  }, [patterns, activePatternId, visualization, haptics, voice, voiceStyle]);
 
   // Wake lock for keeping screen on
   const { request: requestWakeLock, release: releaseWakeLock } = useWakeLock();

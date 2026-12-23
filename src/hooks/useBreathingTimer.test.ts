@@ -153,4 +153,38 @@ describe("useBreathingTimer", () => {
     expect(result.current.cycle).toBe(2);
     expect(result.current.currentPhase).toBe(0);
   });
+
+  it("should not announce a zero-duration phase", () => {
+    const onPhaseChange = vi.fn();
+    const pattern = { ...defaultPattern, durations: [4, 7, 8, 0] };
+    const { result } = renderHook(() => useBreathingTimer({ pattern, onPhaseChange }));
+
+    act(() => result.current.start());
+    for (const seconds of [4, 7, 8]) {
+      act(() => {
+        vi.advanceTimersByTime(seconds * 1000 + 100);
+      });
+    }
+
+    expect(onPhaseChange.mock.calls.map(([phase]) => phase)).toEqual([0, 1, 2, 0]);
+    expect(result.current.cycle).toBe(2);
+  });
+
+  it("should leave paused time out of the total", () => {
+    const { result } = renderHook(() => useBreathingTimer({ pattern: defaultPattern }));
+    const advance = (ms: number) =>
+      act(() => {
+        vi.advanceTimersByTime(ms);
+      });
+
+    act(() => result.current.start());
+    advance(2000);
+    act(() => result.current.togglePause());
+    advance(300_000);
+    act(() => result.current.togglePause());
+    advance(1000);
+
+    expect(result.current.totalTime).toBe(3);
+    expect(result.current.currentPhase).toBe(0);
+  });
 });

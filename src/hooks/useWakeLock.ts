@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 /**
  * Hook to keep the screen awake during breathing sessions
@@ -6,17 +6,30 @@ import { useEffect, useRef, useState } from "react";
  */
 export function useWakeLock() {
   const wakeLockRef = useRef<WakeLockSentinel | null>(null);
+  // The session wants the lock, whether or not the browser is holding one now
+  const wantedRef = useRef(false);
   const [isSupported] = useState(() => "wakeLock" in navigator);
   const [isActive, setIsActive] = useState(false);
 
-  const request = async () => {
+  const request = useCallback(async () => {
     if (!isSupported) return false;
+    wantedRef.current = true;
 
     try {
-      wakeLockRef.current = await navigator.wakeLock.request("screen");
+      const lock = await navigator.wakeLock.request("screen");
+      if (!wantedRef.current) {
+        // The session ended while the request was pending
+        await lock.release();
+        return false;
+      }
+
+      wakeLockRef.current = lock;
       setIsActive(true);
 
-      wakeLockRef.current.addEventListener("release", () => {
+      // The browser also releases the lock by itself, when the page is hidden
+      lock.addEventListener("release", () => {
+        if (wakeLockRef.current !== lock) return;
+        wakeLockRef.current = null;
         setIsActive(false);
       });
 
@@ -25,9 +38,10 @@ export function useWakeLock() {
       console.warn("Wake Lock request failed:", err);
       return false;
     }
-  };
+  }, [isSupported]);
 
-  const release = async () => {
+  const release = useCallback(async () => {
+    wantedRef.current = false;
     if (wakeLockRef.current) {
       try {
         await wakeLockRef.current.release();
@@ -37,13 +51,13 @@ export function useWakeLock() {
         console.warn("Wake Lock release failed:", err);
       }
     }
-  };
+  }, []);
 
   // Re-acquire wake lock when page becomes visible again
   useEffect(() => {
-    const handleVisibilityChange = async () => {
-      if (document.visibilityState === "visible" && isActive && !wakeLockRef.current) {
-        await request();
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === "visible" && wantedRef.current && !wakeLockRef.current) {
+        void request();
       }
     };
 
@@ -51,14 +65,14 @@ export function useWakeLock() {
     return () => {
       document.removeEventListener("visibilitychange", handleVisibilityChange);
     };
-  }, [isActive]);
+  }, [request]);
 
   // Clean up on unmount
   useEffect(() => {
     return () => {
-      release();
+      void release();
     };
-  }, []);
+  }, [release]);
 
   return { isSupported, isActive, request, release };
 }
